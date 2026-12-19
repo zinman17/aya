@@ -254,6 +254,10 @@ public:
 
     virtual std::pair<unsigned int, unsigned int> updateMainFramebuffer(unsigned int width, unsigned int height)
     {
+        // SurfaceView dimensions can change after rotation or multi-window resize.
+        // Refresh the EGL surface dimensions instead of keeping constructor-time values.
+        eglQuerySurface(display, surface, EGL_WIDTH, &surfaceWidth);
+        eglQuerySurface(display, surface, EGL_HEIGHT, &surfaceHeight);
         return std::make_pair(surfaceWidth, surfaceHeight);
     }
 

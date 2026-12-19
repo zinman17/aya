@@ -77,6 +77,13 @@ else()
   message(FATAL_ERROR "Aya: Unsupported system ${CMAKE_SYSTEM_NAME}")
 endif()
 
+# Android has no desktop audio capture, Discord RPC, or CEF backend.
+if(AYA_OS_ANDROID)
+  set(ENABLE_VOICE_CHAT OFF)
+  set(ENABLE_DISCORD_INTEGRATION OFF)
+  set(ENABLE_CHROMIUM_FRAMES OFF CACHE BOOL "Enable ChromiumFrames with CEF integration" FORCE)
+endif()
+
 add_compile_definitions(
   AYA_PROJECT_NAME="${AYA_PROJECT_NAME}"
 
@@ -188,25 +195,29 @@ find_package(OpenSSL REQUIRED)
 find_package(pugixml CONFIG REQUIRED)
 find_package(PNG REQUIRED)
 find_package(SDL3 CONFIG REQUIRED)
-find_package(Vulkan REQUIRED)
+if(NOT AYA_OS_ANDROID)
+  find_package(Vulkan REQUIRED)
+endif()
 find_package(ZLIB REQUIRED)
 find_package(zstd REQUIRED)
 
-# libjxl hack
-find_path(JXL_INCLUDE_DIR jxl/decode.h)
-find_library(JXL_LIBRARY NAMES jxl)
-find_library(JXL_CMS_LIBRARY NAMES jxl_cms)
-find_library(JXL_THREADS_LIBRARY NAMES jxl_threads)
-find_library(BROTLIDEC_LIBRARY NAMES brotlidec)
-find_library(BROTLIENC_LIBRARY NAMES brotlienc)
-find_library(BROTLICOMMON_LIBRARY NAMES brotlicommon)
-find_library(LCMS2_LIBRARY NAMES lcms2)
-find_library(HWY_LIBRARY NAMES hwy)
+# JPEG XL is used by the image pipeline on all platforms, including Android.
+  find_path(JXL_INCLUDE_DIR jxl/decode.h)
+  find_library(JXL_LIBRARY NAMES jxl)
+  find_library(JXL_CMS_LIBRARY NAMES jxl_cms)
+  find_library(JXL_THREADS_LIBRARY NAMES jxl_threads)
+  find_library(BROTLIDEC_LIBRARY NAMES brotlidec)
+  find_library(BROTLIENC_LIBRARY NAMES brotlienc)
+  find_library(BROTLICOMMON_LIBRARY NAMES brotlicommon)
+  find_library(LCMS2_LIBRARY NAMES lcms2)
+  find_library(HWY_LIBRARY NAMES hwy)
 
-if(NOT JXL_LIBRARY OR NOT JXL_CMS_LIBRARY OR NOT JXL_THREADS_LIBRARY)
-    message(FATAL_ERROR "JPEG XL libraries not found")
-endif()
+  if(NOT JXL_LIBRARY OR NOT JXL_CMS_LIBRARY OR NOT JXL_THREADS_LIBRARY)
+      message(FATAL_ERROR "JPEG XL libraries not found")
+  endif()
 
+set(AYA_ENABLE_JXL ON)
+add_compile_definitions(AYA_ENABLE_JXL=1)
 include_directories(${JXL_INCLUDE_DIR})
 
 # Boost
@@ -227,7 +238,7 @@ find_package(Boost CONFIG REQUIRED COMPONENTS
 )
 
 # Discord Rich Presence
-if(ENABLE_DISCORD_INTEGRATION)
+if(ENABLE_DISCORD_INTEGRATION AND NOT AYA_OS_ANDROID)
   find_path(DISCORD_RPC_INCLUDE_DIRS "discord_rpc.h")
   find_library(DISCORD_RPC_LIBRARY discord-rpc REQUIRED)
   add_compile_definitions(ENABLE_DISCORD_INTEGRATION)
@@ -235,7 +246,7 @@ if(ENABLE_DISCORD_INTEGRATION)
 endif()
 
 # Voice Chat
-if(ENABLE_VOICE_CHAT)
+if(ENABLE_VOICE_CHAT AND NOT AYA_OS_ANDROID)
   find_package(portaudio CONFIG REQUIRED)
   find_path(OPUS_INCLUDE_DIR opus.h PATH_SUFFIXES opus)
   find_library(OPUS_LIBRARY opus)
@@ -293,12 +304,22 @@ elseif(AYA_OS_LINUX)
 
   add_library(fmod SHARED IMPORTED)
   set_property(TARGET fmod PROPERTY IMPORTED_LOCATION ${THIRD_PARTY_DIR}/fmod/lib/linux/${FMOD_ARCHITECTURE}/libfmod.so)
+elseif(AYA_OS_ANDROID)
+  # The Android FMOD SDK is shipped in the repository's Android library folder.
+  set(FMOD_ANDROID_LIBRARY "${THIRD_PARTY_DIR}/fmod/lib/android/libfmod.so")
+  if(NOT EXISTS "${FMOD_ANDROID_LIBRARY}")
+    message(FATAL_ERROR "Android FMOD library not found: ${FMOD_ANDROID_LIBRARY}")
+  endif()
+  add_library(fmod SHARED IMPORTED GLOBAL)
+  set_target_properties(fmod PROPERTIES IMPORTED_LOCATION "${FMOD_ANDROID_LIBRARY}")
 endif()
 
 # Qt
 # Arch: pacman -S qt6-base qt6-webengine
 # Ubuntu: apt install qt6-base-dev qt6-webengine-dev qt6-webengine-dev-tools libqt6webenginecore6-bin
-find_package(Qt6 COMPONENTS Core Widgets Concurrent WebEngineWidgets Gui GuiPrivate Designer Xml REQUIRED)
+if(NOT AYA_OS_ANDROID)
+  find_package(Qt6 COMPONENTS Core Widgets Concurrent WebEngineWidgets Gui GuiPrivate Designer Xml REQUIRED)
+endif()
 
 # QtitanRibbon
 if(NOT AYA_OS_ANDROID)
@@ -367,18 +388,23 @@ set(CLIENT_THIRD_PARTY_LIBRARIES
   PNG::PNG
   pugixml::pugixml
   SDL3::SDL3
-  Vulkan::Vulkan
+  $<$<NOT:$<BOOL:${AYA_OS_ANDROID}>>:Vulkan::Vulkan>
   ZLIB::ZLIB
   $<IF:$<TARGET_EXISTS:zstd::libzstd_shared>,zstd::libzstd_shared,zstd::libzstd_static>
-  ${JXL_LIBRARY}
-  ${JXL_CMS_LIBRARY}
-  ${JXL_THREADS_LIBRARY}
-  ${BROTLIDEC_LIBRARY}
-  ${BROTLIENC_LIBRARY}
-  ${BROTLICOMMON_LIBRARY}
-  ${LCMS2_LIBRARY}
-  ${HWY_LIBRARY}
 )
+
+if(AYA_ENABLE_JXL)
+  list(APPEND CLIENT_THIRD_PARTY_LIBRARIES
+    ${JXL_LIBRARY}
+    ${JXL_CMS_LIBRARY}
+    ${JXL_THREADS_LIBRARY}
+    ${BROTLIDEC_LIBRARY}
+    ${BROTLIENC_LIBRARY}
+    ${BROTLICOMMON_LIBRARY}
+    ${LCMS2_LIBRARY}
+    ${HWY_LIBRARY}
+  )
+endif()
 
 set(BOOTSTRAPPER_THIRD_PARTY_LIBRARIES
   Boost::program_options
@@ -388,7 +414,7 @@ set(BOOTSTRAPPER_THIRD_PARTY_LIBRARIES
   $<IF:$<TARGET_EXISTS:zstd::libzstd_shared>,zstd::libzstd_shared,zstd::libzstd_static>
 )
 
-if(ENABLE_VOICE_CHAT)
+if(ENABLE_VOICE_CHAT AND NOT AYA_OS_ANDROID)
   set(CLIENT_THIRD_PARTY_LIBRARIES ${CLIENT_THIRD_PARTY_LIBRARIES} ${OPUS_LIBRARY})
   set(CLIENT_THIRD_PARTY_LIBRARIES ${CLIENT_THIRD_PARTY_LIBRARIES} portaudio_static)
   set(CLIENT_THIRD_PARTY_LIBRARIES ${CLIENT_THIRD_PARTY_LIBRARIES} portaudio)
@@ -403,6 +429,15 @@ if(VCPKG_LIBRARY_LINKAGE STREQUAL "static" OR AYA_OS_LINUX OR AYA_OS_MACOS)
   set(CLIENT_THIRD_PARTY_LIBRARIES ${CLIENT_THIRD_PARTY_LIBRARIES} pugixml::pugixml)
 else()
   set(CLIENT_THIRD_PARTY_LIBRARIES ${CLIENT_THIRD_PARTY_LIBRARIES} pugixml::shared)
+endif()
+
+if(AYA_OS_ANDROID)
+  # Link the Android JNI host against Aya's existing native engine targets.
+  target_link_libraries(AyaMobile PRIVATE
+    AppPlayer NetworkPlayer Graphics 3D Core
+    ${CLIENT_THIRD_PARTY_LIBRARIES}
+    log android EGL GLESv2
+  )
 endif()
 
 if(MSVC OR AYA_OS_WINDOWS)
@@ -420,15 +455,16 @@ if(MSVC OR AYA_OS_WINDOWS)
   )
 endif()
 
-if(ENABLE_CHROMIUM_FRAMES AND NOT AYA_OS_MACOS)
+if(ENABLE_CHROMIUM_FRAMES AND NOT AYA_OS_MACOS AND NOT AYA_OS_ANDROID)
   add_dependencies(Player CefSubprocess)
   add_dependencies(Studio CefSubprocess)
 endif()
 
-if(NOT AYA_TEST_BUILD)
+if(NOT AYA_TEST_BUILD AND NOT AYA_OS_ANDROID)
   add_dependencies(Player CompileShaders CompileCoreScripts)
 endif()
 
+if(NOT AYA_OS_ANDROID)
 set(QT_LIBRARIES
   Qt6::Core 
   Qt6::Widgets
@@ -444,6 +480,8 @@ target_link_libraries(Studio ${CLIENT_THIRD_PARTY_LIBRARIES} ${MSVC_LIBRARIES} $
 target_link_libraries(Server ${CLIENT_THIRD_PARTY_LIBRARIES} ${MSVC_LIBRARIES} ${QT_LIBRARIES})
 target_link_libraries(CoreScriptCompiler ${CLIENT_THIRD_PARTY_LIBRARIES} ${MSVC_LIBRARIES})
 target_link_libraries(Bootstrapper ${BOOTSTRAPPER_THIRD_PARTY_LIBRARIES} ${MSVC_LIBRARIES} ${QT_LIBRARIES})
+
+endif()
 
 message(NOTICE "")
 message(NOTICE "-- To compile CoreScripts for Player, run target 'CompileCoreScripts'")

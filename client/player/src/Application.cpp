@@ -11,6 +11,7 @@
 #include "DataModel/ContentProvider.hpp"
 #include "Render/VisualEngine.hpp"
 #include "Xml/XmlSerializer.hpp"
+#include "Xml/SerializerV2.hpp"
 #include "Reflection/ReflectionMetadata.hpp"
 
 #include "boost/any.hpp"
@@ -26,6 +27,7 @@
 #include "Script/ScriptContext.hpp"
 
 #include <filesystem>
+#include <fstream>
 #include <QMessageBox>
 #include <QSettings>
 
@@ -238,7 +240,25 @@ void Application::Initialize(OgreWidget* window)
     marshaller = FunctionMarshaller::GetWindow();
     TaskScheduler::singleton().setThreadCount(TaskSchedulerSettings::singleton().getThreadPoolConfig());
 
-    if (scriptUrl != "")
+    // Local .rbxl/.rbxlx files use the same serializer as Studio.
+    if (vm.count("placeFile") > 0)
+    {
+        const std::string placeFile = vm["placeFile"].as<std::string>();
+        std::ifstream placeStream(placeFile.c_str(), std::ios::in | std::ios::binary);
+        if (!placeStream)
+            throw std::runtime_error(Aya::format("Unable to open place file: %s", placeFile.c_str()));
+
+        InitializeNewGame(GameBasicSettings::VirtualVersion::VERSION_2016);
+        shared_ptr<DataModel> dataModel = getDM();
+        if (!dataModel)
+            throw std::runtime_error("Unable to create Player DataModel for local place file");
+
+        DataModel::LegacyLock lock(dataModel.get(), DataModelJob::Write);
+        SerializerV2 serializer;
+        serializer.load(placeStream, dataModel.get());
+        StandardOut::singleton()->printf(MESSAGE_SYSTEM, "Loaded local place file: %s", placeFile.c_str());
+    }
+    else if (scriptUrl != "")
     {
         HttpFuture joinScriptResult;
         if (!scriptIsPlaceLauncher)
@@ -376,7 +396,7 @@ void Application::parseCommandLine(int argc, char** argv)
         "waitEvent,w", po::value<std::string>(), "window is invisible until this named event is signaled")(
         "API", po::value<std::string>(), "output API file")("dmp,d", "upload crash dmp")("play", "specifies the launching of a game")(
         "app", "specifies the launching of an app")("fast", "uses fast startup path")("console", "developer console output")(
-        "nochromium", "disable cef initialization")("httpClientSettings,S", "use website for clientsettings")("vite", "use local vite server")
+        "nochromium", "disable cef initialization")("httpClientSettings,S", "use website for clientsettings")("vite", "use local vite server")("placeFile", po::value<std::string>(), "open a local .rbxl or .rbxlx place file")
 
         ;
 

@@ -211,3 +211,7 @@ target_include_directories(Graphics
 )
 
 target_link_libraries(Graphics $<TARGET_OBJECTS:Core> $<TARGET_OBJECTS:3D>)
+if(AYA_OS_ANDROID)
+  # ContextGLAndroid uses EGL and ANativeWindow; GLESv2 is the renderer API.
+  target_link_libraries(Graphics PUBLIC EGL GLESv2 android log)
+endif()

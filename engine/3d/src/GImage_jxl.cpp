@@ -1,13 +1,8 @@
-/**
-  @file GImage_jxl.cpp
-  @author PATRICK STAR
-  @created 2025
- */
-
 #include "GImage.hpp"
 #include "BinaryOutput.hpp"
 #include "platform.hpp"
 
+#ifdef AYA_ENABLE_JXL
 #include <jxl/encode.h>
 #include <jxl/decode.h>
 #include <jxl/thread_parallel_runner.h>
@@ -188,3 +183,19 @@ void GImage::decodeJXL(BinaryInput& input)
 
 
 } // namespace G3D
+#else
+#include <stdexcept>
+
+namespace G3D
+{
+void GImage::encodeJXL(BinaryOutput&) const
+{
+    throw GImage::Error("JPEG XL support is not included in this build.");
+}
+
+void GImage::decodeJXL(BinaryInput&)
+{
+    throw GImage::Error("JPEG XL support is not included in this build.");
+}
+} // namespace G3D
+#endif

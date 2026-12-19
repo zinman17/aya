@@ -63,6 +63,11 @@ int main(int argc, char** argv)
         printf("Error initailzie: %s", e.what());
         return -1;
     }
+    catch (const std::exception& e)
+    {
+        printf("Player startup failed: %s\n", e.what());
+        return -1;
+    }
 
 #if defined(ENABLE_CHROMIUM_FRAMES)
     if (app.getVm().count("nochromium") == 0)
